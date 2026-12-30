@@ -1,0 +1,11 @@
+$ORIGIN apple.test.
+$TTL 60
+@   IN SOA ns.apple.test. admin.apple.test. ( 1 7200 3600 1209600 60 )
+@   IN NS  ns.apple.test.
+ns  IN A   172.28.0.53
+
+; Apple Bank: public key of its JWT_PRIVATE_KEY (compressed P-521, base64)
+@   IN TXT "ekyc_pub=AgHGgm9mgylJk0zhAz549kYwvSHRQnOEM1jalY+byvsOAGZSVKmQamX0gXREOCd3u+G742AS1i2LYaGshAnKsiUf7Q=="
+
+; Apple Bank: wallet that signs attestations (providers only)
+@   IN TXT "openatts a=dns-did; p=did:ethr:0xc1d30A90BBED39ebcB660310890A43e00Bb8b3C8#controller"

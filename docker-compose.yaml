@@ -1,0 +1,351 @@
+# Cross-Provider eKYC — full local demo
+#
+#   Apple Bank  (provider on dev)  : apple-web :4010 -> sidecar-apple  :4020  (DB ekyc_sidecar_dev_apple)
+#   Banana Bank (requester on dev) : banana-web :4011 -> sidecar-banana :4021  (DB ekyc_sidecar_dev_banana)
+#   Mango Insurance (requester)    : mango-web :4012 -> sidecar-mango  :4022  (DB ekyc_sidecar_dev_mango)
+#   Identities (code, domain, CamDX code, keys) : identities/*.env
+#   Auth Service       : auth-service :3000, auth-web :3001, auth-backoffice :3002
+#   Mock CamDX         : mockserver :1080 (dashboard: /mockserver/dashboard)
+#   Sidecar backoffice : Apple :4030, Banana :4031, Mango :4032
+#   PostgreSQL         : runs on your PC (:5432), reached via host.docker.internal
+#   Local DNS          : coredns 172.28.0.53, answers apple.test, banana.test, mango.test
+#
+# Build + start everything:   docker compose up -d --build
+# See README.md for first-time setup.
+
+name: ekyc-demo
+
+x-extra-hosts: &extra-hosts
+  - "host.docker.internal:host-gateway"
+
+x-sidecar-env: &sidecar-env
+  NODE_ENV: production # images have no dev deps (pino-pretty)
+  ATTESTATION_STATUS_CHECKS: camdx # attestations declare a CamDX status check, so requesters can Check status
+  ADMIN_JWT_SECRET: ${SIDECAR_ADMIN_JWT_SECRET:?set SIDECAR_ADMIN_JWT_SECRET in .env}
+  NODE_PORT: "3000"
+  PORT: "3000"
+  DATABASE_HOST: host.docker.internal
+  CAMDX_SECURITY_SERVER: http://mockserver:1080/r1 # instance prefix; member codes are 4 parts (CAMBODIA/COM/<MEMBER>/CPEKYC)
+  WALLET_FILE_PATH: /app/wallet.json
+  # ISS_CODE, ISSUER and CAMDX_MEMBER_CODE come from identities/<org>.env
+
+# Services that look up DNS TXT records use the local DNS below.
+x-local-dns: &local-dns
+  - 172.28.0.53
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  seaweedfs-data:
+
+services:
+  # ---------------------------------------------------------------------------
+  # Local Object Storage (SeaweedFS S3 API) — stores Auth Service member logos
+  # ---------------------------------------------------------------------------
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command: "server -dir=/data -filer -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -ip=seaweedfs"
+    volumes:
+      - seaweedfs-data:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    ports:
+      - "9000:9000" # S3-compatible API
+      - "8888:8888" # Filer web UI
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9000 || exit 1"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  # ---------------------------------------------------------------------------
+  # Local DNS (CoreDNS) — fake records for apple.test, banana.test, mango.test; everything else forwarded
+  # ---------------------------------------------------------------------------
+  dns:
+    image: coredns/coredns:latest
+    command: -conf /etc/coredns/Corefile
+    volumes:
+      - ./dns:/etc/coredns:ro
+    networks:
+      default:
+        ipv4_address: 172.28.0.53
+
+  # ---------------------------------------------------------------------------
+  # Mock CamDX (MockServer) — routes sidecar <-> sidecar and sidecar -> Auth Service
+  # ---------------------------------------------------------------------------
+  mockserver:
+    image: mockserver/mockserver:latest
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/initializer.json
+      MOCKSERVER_WATCH_INITIALIZATION_JSON: "true"
+      MOCKSERVER_LOG_LEVEL: INFO
+    volumes:
+      - ./mockserver:/config:ro
+    ports:
+      - "1080:1080"
+    extra_hosts: *extra-hosts
+
+  # ---------------------------------------------------------------------------
+  # Auth Service
+  # ---------------------------------------------------------------------------
+  
+  #auth service
+  auth-service:
+    build:
+      context: ../cross-provider-ekyc-auth-portal
+      dockerfile: apps/auth-service/Dockerfile
+    image: ekyc-demo/auth-service
+    env_file:
+      - ../cross-provider-ekyc-auth-portal/apps/auth-service/.env
+    environment:
+      NODE_ENV: production # image has no dev deps (pino-pretty)
+      NODE_PORT: "3000"
+      DATABASE_HOST: host.docker.internal
+      PORTAL_BASE_URL: ${PORTAL_PUBLIC_URL:-http://localhost:3001}
+      CORS_ORIGIN: http://localhost:3001,${PORTAL_PUBLIC_URL:-http://localhost:3001}
+      MINIO_ENDPOINT: seaweedfs
+      MINIO_PORT: "9000"
+      MINIO_USE_SSL: "false"
+      MINIO_ACCESS_KEY: ekyc-demo-admin
+      MINIO_SECRET_KEY: ekyc-demo-secret
+      MINIO_BUCKET_NAME: ekyc-portal
+      MINIO_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_URL:-http://localhost:9000}
+    ports:
+      - "3000:3000"
+    extra_hosts: *extra-hosts
+    dns: *local-dns
+    depends_on:
+      dns:
+        condition: service_started
+      seaweedfs:
+        condition: service_healthy
+
+# share portal 
+  auth-web:
+    build:
+      context: ../cross-provider-ekyc-auth-portal
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_SERVER_URL: http://auth-service:3000/api/v1 # proxied server-side: use the in-network name
+    image: ekyc-demo/auth-web
+    ports:
+      - "3001:3000"
+    depends_on:
+      - auth-service
+
+
+# back office 
+  auth-backoffice:
+    build:
+      context: ../cross-provider-ekyc-auth-portal
+      dockerfile: apps/backoffice/Dockerfile
+      args:
+        NEXT_PUBLIC_SERVER_URL: http://auth-service:3000/api/v1 # proxied server-side: use the in-network name
+    image: ekyc-demo/auth-backoffice
+    ports:
+      - "3002:3000"
+    depends_on:
+      - auth-service
+
+  # ---------------------------------------------------------------------------
+  # Sidecars — same image and base .env; identity and database differ
+  # ---------------------------------------------------------------------------
+  sidecar-apple:
+    build:
+      context: ../cross-provider-ekyc-sidecar
+      dockerfile: docker/Dockerfile.server
+    image: ekyc-demo/sidecar-server
+    env_file:
+      - ../cross-provider-ekyc-sidecar/apps/server/.env
+      - identities/apple.env # Apple Bank
+    environment:
+      <<: *sidecar-env
+      DATABASE_NAME: ekyc_sidecar_dev_apple
+      SERVER_URL: http://localhost:4020
+      CORS_ORIGIN: http://localhost:4030
+    volumes:
+      - ../cross-provider-ekyc-sidecar/apps/server/tests/resources/wallet.json:/app/wallet.json:ro
+    ports:
+      - "4020:3000"
+    extra_hosts: *extra-hosts
+    dns: *local-dns
+    depends_on:
+      - mockserver
+      - dns
+
+  sidecar-banana:
+    image: ekyc-demo/sidecar-server # reuses the image built by sidecar-apple
+    env_file:
+      - ../cross-provider-ekyc-sidecar/apps/server/.env
+      - identities/banana.env # Banana Bank
+      - identities/banana.secrets.env # own JWT key + wallet password
+    environment:
+      <<: *sidecar-env
+      DATABASE_NAME: ekyc_sidecar_dev_banana
+      SERVER_URL: http://localhost:4021
+      CORS_ORIGIN: http://localhost:4031
+    volumes:
+      - ./identities/banana-wallet.json:/app/wallet.json:ro
+    ports:
+      - "4021:3000"
+    extra_hosts: *extra-hosts
+    dns: *local-dns
+    depends_on:
+      - sidecar-apple # makes sure the shared image is built first
+      - mockserver
+      - dns
+
+  sidecar-mango:
+    image: ekyc-demo/sidecar-server # reuses the image built by sidecar-apple
+    env_file:
+      - ../cross-provider-ekyc-sidecar/apps/server/.env
+      - identities/mango.env # Mango Insurance
+      - identities/mango.secrets.env # own JWT key
+    environment:
+      <<: *sidecar-env
+      DATABASE_NAME: ekyc_sidecar_dev_mango
+      SERVER_URL: http://localhost:4022
+      CORS_ORIGIN: http://localhost:4032
+      WALLET_FILE_PATH: /app/no-wallet.json # requester only: no wallet (a "Failed to load wallet" log is expected)
+    ports:
+      - "4022:3000"
+    extra_hosts: *extra-hosts
+    dns: *local-dns
+    depends_on:
+      - sidecar-apple # makes sure the shared image is built first
+      - mockserver
+      - dns
+
+  # Sidecar backoffices — NEXT_PUBLIC_SERVER_URL is baked in at build time,
+  # so each one is its own image.
+  sidecar-apple-backoffice:
+    build:
+      context: ../cross-provider-ekyc-sidecar
+      dockerfile: docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_SERVER_URL: http://sidecar-apple:3000 # called server-side: use the in-network name
+        NEXT_PUBLIC_APP_NAME: Apple Bank Sidecar
+    image: ekyc-demo/sidecar-backoffice-apple
+    ports:
+      - "4030:3000"
+    depends_on:
+      - sidecar-apple
+
+  sidecar-banana-backoffice:
+    build:
+      context: ../cross-provider-ekyc-sidecar
+      dockerfile: docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_SERVER_URL: http://sidecar-banana:3000 # called server-side: use the in-network name
+        NEXT_PUBLIC_APP_NAME: Banana Bank Sidecar
+    image: ekyc-demo/sidecar-backoffice-banana
+    ports:
+      - "4031:3000"
+    depends_on:
+      - sidecar-banana
+
+  sidecar-mango-backoffice:
+    build:
+      context: ../cross-provider-ekyc-sidecar
+      dockerfile: docker/Dockerfile.web
+      args:
+        NEXT_PUBLIC_SERVER_URL: http://sidecar-mango:3000 # called server-side: use the in-network name
+        NEXT_PUBLIC_APP_NAME: Mango Insurance Sidecar
+    image: ekyc-demo/sidecar-backoffice-mango
+    ports:
+      - "4032:3000"
+    depends_on:
+      - sidecar-mango
+
+  # ---------------------------------------------------------------------------
+  # Demo bank apps — same image, APP_MODE picks the role at runtime
+  # ---------------------------------------------------------------------------
+  apple-web:
+    build:
+      context: ../cross-provider-ekyc-web-demo
+      dockerfile: Dockerfile
+    image: ekyc-demo/bank-web
+    env_file:
+      - ../cross-provider-ekyc-web-demo/.env
+    environment:
+      APP_MODE: PROVIDER
+      NEXT_PUBLIC_APP_MODE: PROVIDER
+      ORG_CODE: APPLE_BANK # name and colour shown in the app
+      PORT: "3000"
+      SERVER_URL: http://localhost:4010
+      SIDECAR_URL: http://sidecar-apple:3000
+      KYC_API_KEY: ${KYC_API_KEY:?set KYC_API_KEY in .env}
+      KYC_API_SECRET: ${KYC_API_SECRET:?set KYC_API_SECRET in .env}
+    ports:
+      - "4010:3000"
+    depends_on:
+      - sidecar-apple
+
+  banana-provider-web:
+    image: ekyc-demo/bank-web # reuses the image built by apple-web
+    env_file:
+      - ../cross-provider-ekyc-web-demo/.env
+    environment:
+      APP_MODE: PROVIDER
+      NEXT_PUBLIC_APP_MODE: PROVIDER
+      ORG_CODE: BANANA_BANK # Banana Bank, provider side (same sidecar as banana-web)
+      PORT: "3000"
+      SERVER_URL: http://localhost:4013
+      SIDECAR_URL: http://sidecar-banana:3000
+      KYC_API_KEY: ${KYC_API_KEY:?set KYC_API_KEY in .env}
+      KYC_API_SECRET: ${KYC_API_SECRET:?set KYC_API_SECRET in .env}
+    ports:
+      - "4013:3000"
+    depends_on:
+      - apple-web # makes sure the shared image is built first
+      - sidecar-banana
+
+  banana-web:
+    image: ekyc-demo/bank-web # reuses the image built by apple-web
+    env_file:
+      - ../cross-provider-ekyc-web-demo/.env
+    environment:
+      APP_MODE: REQUESTER
+      NEXT_PUBLIC_APP_MODE: REQUESTER
+      ORG_CODE: BANANA_BANK
+      PORT: "3000"
+      SERVER_URL: http://localhost:4011
+      SIDECAR_URL: http://sidecar-banana:3000
+      CALLBACK_URL: http://localhost:4011/register/info # real fetch page; /callback is a mock
+      CALLBACK_TYPE: web
+      REQUEST_TIER: "3"
+      AUTH_SERVICE_URL: http://auth-service:3000/api/v1 # requester shows QR / bank list itself via the Auth Service API
+      CROSS_EKYC_PORTAL_URL: ${PORTAL_PUBLIC_URL:-http://localhost:3001} # share portal address the browser opens (ngrok URL for phones)
+      KYC_API_KEY: ${KYC_API_KEY:?set KYC_API_KEY in .env}
+      KYC_API_SECRET: ${KYC_API_SECRET:?set KYC_API_SECRET in .env}
+    ports:
+      - "4011:3000"
+    depends_on:
+      - apple-web # makes sure the shared image is built first
+      - sidecar-banana
+
+  mango-web:
+    image: ekyc-demo/bank-web # reuses the image built by apple-web
+    env_file:
+      - ../cross-provider-ekyc-web-demo/.env
+    environment:
+      APP_MODE: REQUESTER
+      NEXT_PUBLIC_APP_MODE: REQUESTER
+      ORG_CODE: MANGO_INSURANCE
+      PORT: "3000"
+      SERVER_URL: http://localhost:4012
+      SIDECAR_URL: http://sidecar-mango:3000
+      CALLBACK_URL: http://localhost:4012/register/info
+      CALLBACK_TYPE: web
+      REQUEST_TIER: "3"
+      AUTH_SERVICE_URL: http://auth-service:3000/api/v1
+      CROSS_EKYC_PORTAL_URL: ${PORTAL_PUBLIC_URL:-http://localhost:3001} # share portal address the browser redirects to
+      KYC_API_KEY: ${KYC_API_KEY:?set KYC_API_KEY in .env}
+      KYC_API_SECRET: ${KYC_API_SECRET:?set KYC_API_SECRET in .env}
+    ports:
+      - "4012:3000"
+    depends_on:
+      - apple-web # makes sure the shared image is built first
+      - sidecar-mango

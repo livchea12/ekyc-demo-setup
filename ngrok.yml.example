@@ -1,0 +1,16 @@
+# Three https domains for the phone scenarios. Copy to ngrok.yml, add your token, then:
+#   ngrok start --all --config ngrok.yml
+# Free ngrok plans may limit how many tunnels run at once; check your plan.
+version: "3"
+agent:
+  authtoken: <your-ngrok-token>
+endpoints:
+  - name: apple      # Apple Bank · provider ("Bank A") (apple-web)
+    upstream:
+      url: 4010
+  - name: banana     # Banana Bank · requester ("Bank C") (banana-web)
+    upstream:
+      url: 4011
+  - name: portal     # Share portal (auth-web)
+    upstream:
+      url: 3001

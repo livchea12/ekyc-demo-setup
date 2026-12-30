@@ -1,0 +1,10 @@
+$ORIGIN mango.test.
+$TTL 60
+@   IN SOA ns.mango.test. admin.mango.test. ( 1 7200 3600 1209600 60 )
+@   IN NS  ns.mango.test.
+ns  IN A   172.28.0.53
+
+; Mango Insurance: public key of its JWT_PRIVATE_KEY (compressed P-521, base64)
+@   IN TXT "ekyc_pub=AgE5/usnk5qQURqr8EfajEqfABo6QEAxLx1J3ydkc+w65zoLwAP8Se+wrCewgIIGV/NkSecKPrVH/t4FpLymEmo2Gg=="
+
+; Mango Insurance is a requester only: no openatts record (it never signs attestations)

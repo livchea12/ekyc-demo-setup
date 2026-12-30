@@ -1,0 +1,11 @@
+$ORIGIN banana.test.
+$TTL 60
+@   IN SOA ns.banana.test. admin.banana.test. ( 1 7200 3600 1209600 60 )
+@   IN NS  ns.banana.test.
+ns  IN A   172.28.0.53
+
+; Banana Bank: public key of its JWT_PRIVATE_KEY (compressed P-521, base64)
+@   IN TXT "ekyc_pub=AwA9rSlmCifmQ9slF8hzwhwbkeK11zSmFGyzYjwjVq3YjG1pJpGgd9RF6RGh58rhx5cWj1ejgvFeXJpYCbjdhqpfjg=="
+
+; Banana Bank: wallet that signs attestations (providers only)
+@   IN TXT "openatts a=dns-did; p=did:ethr:0x750e2f8809c58fe1E9cA397c25E4A1552ca4295F#controller"

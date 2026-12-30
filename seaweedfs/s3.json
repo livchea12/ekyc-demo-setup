@@ -1,0 +1,26 @@
+{
+  "identities": [
+    {
+      "name": "admin",
+      "credentials": [
+        {
+          "accessKey": "ekyc-demo-admin",
+          "secretKey": "ekyc-demo-secret"
+        }
+      ],
+      "actions": [
+        "Admin",
+        "Read",
+        "Write",
+        "List",
+        "Tagging"
+      ]
+    },
+    {
+      "name": "anonymous",
+      "actions": [
+        "Read:ekyc-portal"
+      ]
+    }
+  ]
+}

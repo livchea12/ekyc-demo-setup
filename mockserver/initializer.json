@@ -1,0 +1,205 @@
+[
+  {
+    "httpRequest": {
+      "method": "GET",
+      "path": "/health"
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "status": "ok",
+        "service": "mockserver"
+      }
+    }
+  },
+  {
+    "priority": 10,
+    "httpRequest": {
+      "method": "GET",
+      "path": "/example",
+      "queryStringParameters": {
+        "scenario": [
+          "error"
+        ]
+      }
+    },
+    "httpResponse": {
+      "statusCode": 500,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "error": "simulated failure — the scenario=error route rule matched"
+      }
+    }
+  },
+  {
+    "priority": 1,
+    "httpRequest": {
+      "method": "GET",
+      "path": "/example"
+    },
+    "httpResponse": {
+      "statusCode": 200,
+      "headers": {
+        "Content-Type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "message": "Default mock response. Add ?scenario=error to trigger the higher-priority rule, or replace httpResponse with a forward action to reroute traffic to a real backend."
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/r1/CAMBODIA/COM/APPLE-BANK/CPEKYC/resolve/t3",
+      "method": "POST"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "POST",
+        "secure": false,
+        "path": "/api/v1/provider/kyc/resolve/t3",
+        "headers": {
+          "Host": [
+            "host.docker.internal:4020"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/r1/CAMBODIA/COM/APPLE-BANK/CPEKYC/kyc-status-v1",
+      "method": "POST"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "POST",
+        "secure": false,
+        "path": "/api/v1/provider/kyc/status",
+        "headers": {
+          "Host": [
+            "host.docker.internal:4020"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/r1/CAMBODIA/COM/APPLE-BANK/CPEKYC/ping",
+      "method": "GET"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "GET",
+        "secure": false,
+        "path": "/api/v1/provider/kyc/ping",
+        "headers": {
+          "Host": [
+            "host.docker.internal:4020"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/r1/CAMBODIA/COM/BANANA-BANK/CPEKYC/resolve/t3",
+      "method": "POST"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "POST",
+        "secure": false,
+        "path": "/api/v1/provider/kyc/resolve/t3",
+        "headers": {
+          "Host": [
+            "host.docker.internal:4021"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/r1/CAMBODIA/COM/BANANA-BANK/CPEKYC/kyc-status-v1",
+      "method": "POST"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "POST",
+        "secure": false,
+        "path": "/api/v1/provider/kyc/status",
+        "headers": {
+          "Host": [
+            "host.docker.internal:4021"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/r1/CAMBODIA/COM/BANANA-BANK/CPEKYC/ping",
+      "method": "GET"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "GET",
+        "secure": false,
+        "path": "/api/v1/provider/kyc/ping",
+        "headers": {
+          "Host": [
+            "host.docker.internal:4021"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/api/v1/provider/consent",
+      "method": "POST"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "POST",
+        "secure": false,
+        "path": "/api/v1/provider/consent",
+        "headers": {
+          "Host": [
+            "host.docker.internal:3000"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "httpRequest": {
+      "path": "/r1/api/v1/provider/consent",
+      "method": "POST"
+    },
+    "httpOverrideForwardedRequest": {
+      "requestOverride": {
+        "method": "POST",
+        "secure": false,
+        "path": "/api/v1/provider/consent",
+        "headers": {
+          "Host": [
+            "host.docker.internal:3000"
+          ]
+        }
+      }
+    }
+  }
+]

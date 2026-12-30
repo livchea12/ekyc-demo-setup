@@ -1,0 +1,25 @@
+# Local fake DNS for the demo. One zone per organization (ekyc_pub + openatts TXT records).
+# Everything else -> normal public DNS.
+apple.test:53 {
+    file /etc/coredns/db.apple.test
+    log
+    errors
+}
+
+banana.test:53 {
+    file /etc/coredns/db.banana.test
+    log
+    errors
+}
+
+mango.test:53 {
+    file /etc/coredns/db.mango.test
+    log
+    errors
+}
+
+.:53 {
+    forward . 8.8.8.8 1.1.1.1
+    errors
+}
+    
